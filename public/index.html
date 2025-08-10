@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>네이버 뉴스 · 최신순</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { background:#0b0f14; color:#e5e7eb; }
+    .card { background:#121821; border:1px solid #1f2937; }
+    .chip { background:#0f172a; border:1px solid #1e293b; }
+    .chip-active { background:#1f2937; border-color:#334155; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <header class="sticky top-0 z-10 backdrop-blur bg-[#0b0f14]/80 border-b border-slate-800">
+    <div class="max-w-md mx-auto px-4 py-3 flex items-center justify-between">
+      <h1 class="text-lg font-semibold">네이버 뉴스 · 최신순</h1>
+      <button id="refreshBtn" class="px-3 py-1.5 rounded-xl chip text-sm">새로고침</button>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto px-4 pb-28">
+    <section class="mt-4 grid grid-cols-2 gap-2" id="chips"></section>
+
+    <section id="lists" class="space-y-6 mt-4">
+      <div id="active-list"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="fixed bottom-6 inset-x-0 flex justify-center pointer-events-none"></div>
+
+  <script>
+    const QUERIES = [
+      { key: 'lg', label: 'LG' },
+      { key: 'lg그룹', label: 'LG그룹' },
+      { key: '구광모', label: '구광모' },
+      { key: '엑사원', label: '엑사원' },
+    ];
+
+    let state = { activeKey: 'lg', cache: {} };
+
+    function copyToClipboard(text) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast('복사 완료!'))
+        .catch(() => showToast('복사 실패 :('));
+    }
+
+    function showToast(msg) {
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-slate-800 text-sm border border-slate-700 shadow';
+      el.textContent = msg;
+      const wrap = document.getElementById('toast');
+      wrap.appendChild(el);
+      setTimeout(() => { el.remove(); }, 1500);
+    }
+
+    function renderChips() {
+      const chips = QUERIES.map(q => {
+        const active = q.key === state.activeKey ? 'chip-active' : '';
+        return `<button data-key="${q.key}" class="chip ${active} px-3 py-2 rounded-2xl text-sm w-full text-center">${q.label}</button>`
+      }).join('');
+      const el = document.getElementById('chips');
+      el.innerHTML = chips;
+      el.onclick = (e) => {
+        const btn = e.target.closest('button[data-key]');
+        if (!btn) return;
+        const key = btn.getAttribute('data-key');
+        if (key === state.activeKey) return;
+        state.activeKey = key;
+        renderChips();
+        loadActive();
+      }
+    }
+
+    function listTemplate(items) {
+      if (!items || items.length === 0) {
+        return `<div class="text-sm text-slate-400">결과가 없습니다.</div>`;
+      }
+      const cards = items.map((it) => `
+        <button class="card w-full rounded-2xl p-3 flex flex-col gap-1 items-start active:opacity-80"
+                onclick="copyToClipboard('${(it.source + ' - ' + it.title + "\\n" + it.link).replace(/'/g, "\\'")}')">
+          <div class="text-[11px] text-slate-400">${it.source}</div>
+          <div class="text-sm leading-snug line-clamp-2">${it.title}</div>
+        </button>
+      `).join('');
+      return `<div class="space-y-2">${cards}</div>`;
+    }
+
+    async function fetchNews(query) {
+      const url = `/api/news?query=${encodeURIComponent(query)}&display=10`;
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('API error');
+      return r.json();
+    }
+
+    async function loadActive() {
+      const key = state.activeKey;
+      const target = document.getElementById('active-list');
+      target.innerHTML = `<div class="text-sm text-slate-400">불러오는 중...</div>`;
+      try {
+        // 캐시 있으면 즉시 보여주고, 백그라운드로 최신화
+        if (state.cache[key]) {
+          target.innerHTML = listTemplate(state.cache[key]);
+        }
+        const data = await fetchNews(key);
+        state.cache[key] = data.items || [];
+        target.innerHTML = listTemplate(state.cache[key]);
+      } catch (e) {
+        target.innerHTML = `<div class="text-sm text-rose-400">불러오기에 실패했습니다.</div>`;
+      }
+    }
+
+    function reloadActive() {
+      // 강제 최신화
+      state.cache[state.activeKey] = null;
+      loadActive();
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', reloadActive);
+    window.addEventListener('focus', () => { loadActive(); });
+
+    renderChips();
+    loadActive();
+  </script>
+</body>
+</html>
